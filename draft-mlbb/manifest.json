@@ -14,13 +14,13 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "32b02ffb97c3018a7de648eb1b13d6d78c8a846b2a6393d0b5e88e722f69d6f2",
-      "size": 26521
+      "sha256": "bbe0f22e05cc59a77f5f9296921d345a7600444012517766a4569350d69abbb2",
+      "size": 29986
     },
     {
       "path": "app/static/app.js",
-      "sha256": "d6347c3b02ce8210968aac2fa3fe70f794da53ef3c314d06b34820137a31390c",
-      "size": 30065
+      "sha256": "65295aa2eb1441c870fb81357973b179b1cf063ac5c8408e70b73a12548feea8",
+      "size": 31262
     },
     {
       "path": "app/static/data.js",
@@ -29,8 +29,8 @@
     },
     {
       "path": "app/static/index.html",
-      "sha256": "f660bb0f7a8b8d6d6493ef8fca93fd7b49f2927970f0f2b872146f61c734040c",
-      "size": 5150
+      "sha256": "eb489bc8c914b3f5dbf4bea99858c528d9afeca4c4594fc1853db3b9c7f4bcdb",
+      "size": 5226
     },
     {
       "path": "app/static/styles.css",

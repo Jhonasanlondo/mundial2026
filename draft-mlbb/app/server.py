@@ -577,6 +577,66 @@ def stop_receiver() -> dict:
     return receiver_status()
 
 
+
+def capture_receiver_frame() -> bytes:
+    """Captura la ventana del receptor con PrintWindow: funciona aunque esté
+    tapada por el navegador, así no hacen falta dos pantallas visibles."""
+    if os.name != "nt":
+        raise RuntimeError("La captura automática solo funciona en Windows.")
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    hwnd = user32.FindWindowW(None, "Direct3D11 renderer")
+    if not hwnd:
+        found = []
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def enum_proc(h, _):
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(h, buf, 256)
+            if "renderer" in buf.value.lower() or "uxplay" in buf.value.lower():
+                found.append(h)
+            return True
+        user32.EnumWindows(enum_proc, 0)
+        hwnd = found[0] if found else None
+    if not hwnd:
+        raise RuntimeError("No se encontró la ventana del receptor. Conecta el iPhone primero.")
+    rect = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    if width < 50 or height < 50:
+        raise RuntimeError("La ventana del receptor está minimizada o es demasiado pequeña.")
+    hwnd_dc = user32.GetWindowDC(hwnd)
+    mem_dc = gdi32.CreateCompatibleDC(hwnd_dc)
+    bitmap = gdi32.CreateCompatibleBitmap(hwnd_dc, width, height)
+    gdi32.SelectObject(mem_dc, bitmap)
+    ok = user32.PrintWindow(hwnd, mem_dc, 2)  # PW_RENDERFULLCONTENT
+    if not ok:
+        ok = user32.PrintWindow(hwnd, mem_dc, 0)
+    class BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG),
+                    ("biHeight", wintypes.LONG), ("biPlanes", wintypes.WORD),
+                    ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                    ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+                    ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                    ("biClrImportant", wintypes.DWORD)]
+    header = BITMAPINFOHEADER()
+    header.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+    header.biWidth = width
+    header.biHeight = -height
+    header.biPlanes = 1
+    header.biBitCount = 32
+    buffer = ctypes.create_string_buffer(width * height * 4)
+    gdi32.GetDIBits(mem_dc, bitmap, 0, height, buffer, ctypes.byref(header), 0)
+    gdi32.DeleteObject(bitmap)
+    gdi32.DeleteDC(mem_dc)
+    user32.ReleaseDC(hwnd, hwnd_dc)
+    if not ok:
+        raise RuntimeError("Windows no permitió capturar la ventana del receptor.")
+    file_size = 14 + ctypes.sizeof(BITMAPINFOHEADER) + len(buffer)
+    bmp_header = b"BM" + file_size.to_bytes(4, "little") + b"\0\0\0\0" + (14 + ctypes.sizeof(BITMAPINFOHEADER)).to_bytes(4, "little")
+    return bmp_header + bytes(header) + buffer.raw
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(STATIC), **kwargs)
@@ -618,6 +678,18 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path == "/api/receiver/diagnostics":
             self.send_json(receiver_diagnostics())
+            return
+        if self.path == "/api/frame":
+            try:
+                body = capture_receiver_frame()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/bmp")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 500)
             return
         if self.path == "/":
             self.path = "/index.html"

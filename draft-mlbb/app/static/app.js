@@ -599,7 +599,37 @@
   els.diagBtn.addEventListener('click',showDiagnostics);
   els.repairBtn.addEventListener('click',repairDiscovery);
   els.closeAirServerBtn.addEventListener('click',closeAirServerAndStart);
+
+  let autoCaptureTimer = null;
+  async function refreshAutoFrame() {
+    try {
+      const res = await fetch('/api/frame', {cache:'no-store'});
+      if (!res.ok) throw new Error((await res.json()).error || 'Sin captura');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const old = els.image.src;
+      els.image.onload = () => { if (old.startsWith('blob:')) URL.revokeObjectURL(old); updateQuality(); };
+      els.image.src = url;
+      els.stage.classList.add('has-image');
+      els.stage.classList.remove('has-video');
+    } catch (error) {
+      log(`Captura automática: ${error.message}`);
+    }
+  }
+  function toggleAutoCapture() {
+    const btn = $('autoCaptureBtn');
+    if (autoCaptureTimer) {
+      clearInterval(autoCaptureTimer); autoCaptureTimer = null;
+      btn.textContent = 'Captura automática del receptor';
+      return;
+    }
+    refreshAutoFrame();
+    autoCaptureTimer = setInterval(refreshAutoFrame, 900);
+    btn.textContent = 'Detener captura automática';
+    log('Captura automática activa: puedes tapar la ventana del receptor, no hace falta verla.');
+  }
   $('shareBtn').addEventListener('click',shareScreen);
+  $('autoCaptureBtn').addEventListener('click',toggleAutoCapture);
   $('imageInput').addEventListener('change',e=>loadImage(e.target.files[0]));
   $('analyzeBtn').addEventListener('click',analyze);
   $('demoBtn').addEventListener('click',nextDemo);
