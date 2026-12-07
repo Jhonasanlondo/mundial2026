@@ -335,6 +335,11 @@ def repair_discovery() -> dict:
     core = find_receiver_core(launcher) if launcher else None
     programs = [str(x) for x in (launcher, core) if x]
     lines = [
+        # La versión 2.0 (Qt6) no arranca en este PC: bajar a la 1.72.1-3 estable
+        "winget uninstall --id leapbtw.uxplay --exact --silent --accept-source-agreements",
+        "$inst = Join-Path $env:TEMP 'uxplay-windows-installer-v1.72.1-3.exe'",
+        "Invoke-WebRequest 'https://github.com/leapbtw/uxplay-windows/releases/download/1.72.1-3/uxplay-windows-installer-v1.72.1-3.exe' -OutFile $inst",
+        "if ((Get-FileHash $inst -Algorithm SHA256).Hash -eq 'CB45DE36D960B27D60DFE16A2A45489BD287D4335D37967F109D8CC4B5372986') { Start-Process $inst -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait }",
         "Get-NetConnectionProfile | ForEach-Object { Set-NetConnectionProfile -InterfaceAlias $_.InterfaceAlias -NetworkCategory Private -ErrorAction SilentlyContinue }",
         "winget install --id Apple.Bonjour --exact --silent --accept-package-agreements --accept-source-agreements",
         "Get-Service | Where-Object { $_.Name -like '*Bonjour*' -or $_.DisplayName -like '*Bonjour*' } | Restart-Service -Force -ErrorAction SilentlyContinue",
