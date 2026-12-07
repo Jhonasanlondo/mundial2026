@@ -248,10 +248,11 @@ def bonjour_installed() -> bool:
     if os.name != "nt":
         return True
     result = subprocess.run(
-        ["sc.exe", "query", "Bonjour Service"],
+        ["powershell", "-NoProfile", "-Command",
+         "if (Get-Service | Where-Object { $_.Name -like '*Bonjour*' -or $_.DisplayName -like '*Bonjour*' }) { 'si' }"],
         capture_output=True, text=True, timeout=10, check=False,
     )
-    return result.returncode == 0
+    return "si" in result.stdout
 
 
 def ensure_discovery() -> None:
@@ -259,19 +260,6 @@ def ensure_discovery() -> None:
     iPhone no ve el receptor aunque el proceso esté activo."""
     if os.name != "nt":
         return
-    if not bonjour_installed():
-        winget = shutil.which("winget")
-        if winget:
-            set_receiver_state(
-                "Instalando Bonjour (gratuito, de Apple) para que el iPhone vea el receptor…",
-                installing=True,
-            )
-            subprocess.run(
-                [winget, "install", "--id", "Apple.Bonjour", "--exact", "--silent",
-                 "--accept-package-agreements", "--accept-source-agreements"],
-                capture_output=True, text=True, errors="replace",
-                timeout=180, check=False,
-            )
     subprocess.run(["sc.exe", "start", "Bonjour Service"],
                    capture_output=True, text=True, timeout=15, check=False)
     # Reglas de firewall (si Windows no deja sin administrador, el botón
