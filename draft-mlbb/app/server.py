@@ -641,8 +641,16 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Draft MLBB listo en http://localhost:{PORT}")
+    server = None
+    for port in (PORT, PORT + 1, PORT + 2):
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            print(f"Puerto {port} ocupado por una copia anterior; probando {port + 1}…")
+    if server is None:
+        raise SystemExit("No hay puerto libre para Draft MLBB.")
+    print(f"Draft MLBB listo en http://localhost:{server.server_address[1]}")
     print("Receptor AirPlay: gratuito e integrado (UxPlay), sin clave de activación.")
     print("Tesseract:", TESSERACT or "no encontrado (la corrección manual seguirá funcionando)")
     print("Pulsa Ctrl+C para detener.")
