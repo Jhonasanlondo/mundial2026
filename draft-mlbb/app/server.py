@@ -578,6 +578,9 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/api/receiver/status":
             self.send_json(receiver_status())
             return
+        if self.path == "/api/receiver/diagnostics":
+            self.send_json(receiver_diagnostics())
+            return
         if self.path == "/":
             self.path = "/index.html"
         super().do_GET()
