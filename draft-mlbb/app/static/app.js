@@ -592,7 +592,7 @@
         `Bonjour: ${d.bonjour}\nRed: ${d.red}\nIPs del PC: ${d.ips.join(', ')}\n` +
         `Procesos:\n${d.procesos.join('\n') || '(ninguno)'}\n` +
         `Puertos en escucha:\n${d.puertos.join('\n') || '(ninguno)'}\n` +
-        `Archivos: ${(d.archivos||[]).join(', ')}\nEventos: ${(d.eventos||[]).join(' | ') || '(ninguno)'}\nRegistro: ${d.registro || '(vacío)'}`;
+        `Argumentos: ${(d.argumentos||[]).join(' | ') || '(ninguno)'}\nArchivos: ${(d.archivos||[]).join(', ')}\nEventos: ${(d.eventos||[]).join(' | ') || '(ninguno)'}\nRegistro: ${d.registro || '(vacío)'}`;
     } catch (error) { els.diagOut.textContent = `Error: ${error.message}`; }
   }
   els.receiverBtn.addEventListener('click',activateReceiver);

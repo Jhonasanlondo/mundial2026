@@ -320,6 +320,15 @@ def receiver_diagnostics() -> dict:
             info["archivos"] = []
     info["eventos"] = [x.strip() for x in run(["powershell", "-NoProfile", "-Command",
         "Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddHours(-2)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*uxplay*' } | Select-Object -First 3 | ForEach-Object { $_.Message.Split([char]10)[0] }"], timeout=20).splitlines() if x.strip()]
+    args = []
+    for base in (os.environ.get("ProgramData"), os.environ.get("APPDATA")):
+        if not base:
+            continue
+        for rel in ("uxplay-windows/arguments.txt", "leapbtw/uxplay-windows/arguments.txt"):
+            f = Path(base) / rel
+            if f.exists():
+                args.append(f"{f}: {f.read_text(encoding='utf-8', errors='ignore').strip()}")
+    info["argumentos"] = args
     info["ips"] = [x.strip() for x in run(["powershell", "-NoProfile", "-Command",
         "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254*' }).IPAddress"]).splitlines() if x.strip()]
     return info
