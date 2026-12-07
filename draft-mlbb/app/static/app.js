@@ -13,17 +13,17 @@
 
   const defaultRois = () => {
     const rois = {
-      phase: {x:34,y:1.5,w:32,h:10,label:'Fase',kind:'phase'},
-      bans: {x:27,y:12,w:46,h:9,label:'Baneos',kind:'bans'}
+      phase: {x:36,y:10.5,w:28,h:8,label:'Fase',kind:'phase'},
+      bans: {x:6,y:6.5,w:88,h:7,label:'Baneos',kind:'bans'}
     };
     for (let i=0;i<5;i++) {
-      rois[`ally${i}`] = {x:1,y:18+i*14.5,w:19,h:12.5,label:`Aliado ${i+1}`,kind:'ally'};
-      rois[`enemy${i}`] = {x:80,y:18+i*14.5,w:19,h:12.5,label:`Rival ${i+1}`,kind:'enemy'};
+      rois[`ally${i}`] = {x:1,y:21+i*13.8,w:19,h:12,label:`Aliado ${i+1}`,kind:'ally'};
+      rois[`enemy${i}`] = {x:80,y:21+i*13.8,w:19,h:12,label:`Rival ${i+1}`,kind:'enemy'};
     }
     return rois;
   };
 
-  let rois = loadJson('draft-mlbb-rois', defaultRois());
+  let rois = loadJson('draft-mlbb-rois-v2', defaultRois());
   let templates = loadJson('draft-mlbb-templates', {});
   let allies = Array(5).fill('');
   let enemies = Array(5).fill('');
@@ -142,7 +142,7 @@
     const up = () => {
       div.removeEventListener('pointermove', move);
       div.removeEventListener('pointerup', up);
-      saveJson('draft-mlbb-rois', rois);
+      saveJson('draft-mlbb-rois-v2', rois);
       log(`Recuadro ${roi.label} guardado.`);
     };
     div.addEventListener('pointermove', move);

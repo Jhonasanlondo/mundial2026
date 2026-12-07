@@ -19,8 +19,8 @@
     },
     {
       "path": "app/static/app.js",
-      "sha256": "37ea77d54aa60861ab93edea09c3285755497e50e1ac52eb9f41b55b0e7abb6a",
-      "size": 31383
+      "sha256": "c6be32a8a521095664fef96ef4f3671b387e5c42e36609d8c612e9eff3a39a26",
+      "size": 31385
     },
     {
       "path": "app/static/data.js",
