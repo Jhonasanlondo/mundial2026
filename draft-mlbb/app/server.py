@@ -225,7 +225,7 @@ def configure_receiver() -> None:
     appdata = os.environ.get("APPDATA")
     if not appdata:
         return
-    arguments = f'-n "{RECEIVER_NAME}" -nh -s 1920x1080@60 -as 0\n'
+    arguments = f'-n "{RECEIVER_NAME}" -nh\n'
     for folder in [
         Path(appdata) / "leapbtw" / "uxplay-windows",
         Path(appdata) / "uxplay-windows",
@@ -327,6 +327,7 @@ def repair_discovery() -> dict:
     core = find_receiver_core(launcher) if launcher else None
     programs = [str(x) for x in (launcher, core) if x]
     lines = [
+        "Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue",
         "winget install --id Apple.Bonjour --exact --silent --accept-package-agreements --accept-source-agreements",
         "Get-Service | Where-Object { $_.Name -like '*Bonjour*' -or $_.DisplayName -like '*Bonjour*' } | Restart-Service -Force -ErrorAction SilentlyContinue",
     ]
@@ -375,7 +376,7 @@ def start_receiver() -> dict:
 
     core = find_receiver_core(launcher)
     if core:
-        command = [str(core), "-n", RECEIVER_NAME, "-nh", "-s", "1920x1080@60", "-as", "0"]
+        command = [str(core), "-n", RECEIVER_NAME, "-nh"]
         cwd = core.parent
     else:
         command = [str(launcher)]
@@ -392,6 +393,19 @@ def start_receiver() -> dict:
             env["GST_PLUGIN_PATH"] = str(plugin_dir)
             break
 
+    if not core and os.name == "nt":
+        os.startfile(str(launcher))  # type: ignore[attr-defined]
+        receiver_process = None
+        deadline = time.time() + 12
+        while time.time() < deadline:
+            if receiver_running():
+                set_receiver_state(
+                    f"Receptor activo. En el iPhone elige «{RECEIVER_NAME}» en Duplicar pantalla.",
+                    installing=False,
+                )
+                return receiver_status()
+            time.sleep(0.5)
+        raise RuntimeError("uxplay-windows no arrancó. Revisa el icono de bandeja junto al reloj y pulsa «Diagnóstico».")
     log_path = ROOT / "receiver.log"
     with open(log_path, "ab", buffering=0) as log_file:
         log_file.write(("\n--- Draft MLBB receiver start ---\n" + " ".join(command) + "\n").encode())

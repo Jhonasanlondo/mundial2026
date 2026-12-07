@@ -14,8 +14,8 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "8b77f118dae532f1dad8050136d3ec09737d5f68cc8775852e58b1dee619dbc5",
-      "size": 24032
+      "sha256": "1b4671a10f78450ff2eabfe92ca3d31823d1de5c6fc32fb8ab53ca1b5d1e1f63",
+      "size": 24700
     },
     {
       "path": "app/static/app.js",
