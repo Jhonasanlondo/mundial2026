@@ -328,7 +328,7 @@ def repair_discovery() -> dict:
     programs = [str(x) for x in (launcher, core) if x]
     lines = [
         "winget install --id Apple.Bonjour --exact --silent --accept-package-agreements --accept-source-agreements",
-        "Start-Service 'Bonjour Service' -ErrorAction SilentlyContinue",
+        "Get-Service | Where-Object { $_.Name -like '*Bonjour*' -or $_.DisplayName -like '*Bonjour*' } | Restart-Service -Force -ErrorAction SilentlyContinue",
     ]
     for program in programs:
         lines.append(
