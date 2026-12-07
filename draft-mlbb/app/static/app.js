@@ -8,7 +8,7 @@
     modeSelect: $('modeSelect'), phaseSelect: $('phaseSelect'), laneSelect: $('laneSelect'),
     ownHeroSelect: $('ownHeroSelect'), banSelect: $('banSelect'), favoriteSelect: $('favoriteSelect'),
     allySlots: $('allySlots'), enemySlots: $('enemySlots'), recommendations: $('recommendations'),
-    buildBox: $('buildBox'), timeline: $('timeline'), log: $('log'), templateInfo: $('templateInfo'), receiverStatus: $('receiverStatus'), receiverBtn: $('receiverBtn'), closeAirServerBtn: $('closeAirServerBtn'), repairBtn: $('repairBtn')
+    buildBox: $('buildBox'), timeline: $('timeline'), log: $('log'), templateInfo: $('templateInfo'), receiverStatus: $('receiverStatus'), receiverBtn: $('receiverBtn'), closeAirServerBtn: $('closeAirServerBtn'), repairBtn: $('repairBtn'), diagBtn: $('diagBtn'), diagOut: $('diagOut')
   };
 
   const defaultRois = () => {
@@ -583,7 +583,20 @@
       els.repairBtn.disabled = false;
     }
   }
+
+  async function showDiagnostics() {
+    els.diagOut.textContent = 'Consultando…';
+    try {
+      const d = await (await fetch('/api/receiver/diagnostics')).json();
+      els.diagOut.textContent =
+        `Bonjour: ${d.bonjour}\nRed: ${d.red}\nIPs del PC: ${d.ips.join(', ')}\n` +
+        `Procesos:\n${d.procesos.join('\n') || '(ninguno)'}\n` +
+        `Puertos en escucha:\n${d.puertos.join('\n') || '(ninguno)'}\n` +
+        `Registro: ${d.registro || '(vacío)'}`;
+    } catch (error) { els.diagOut.textContent = `Error: ${error.message}`; }
+  }
   els.receiverBtn.addEventListener('click',activateReceiver);
+  els.diagBtn.addEventListener('click',showDiagnostics);
   els.repairBtn.addEventListener('click',repairDiscovery);
   els.closeAirServerBtn.addEventListener('click',closeAirServerAndStart);
   $('shareBtn').addEventListener('click',shareScreen);

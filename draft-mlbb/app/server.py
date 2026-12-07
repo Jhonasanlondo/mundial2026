@@ -270,28 +270,63 @@ def ensure_discovery() -> None:
                 [winget, "install", "--id", "Apple.Bonjour", "--exact", "--silent",
                  "--accept-package-agreements", "--accept-source-agreements"],
                 capture_output=True, text=True, errors="replace",
-                timeout=600, check=False,
+                timeout=180, check=False,
             )
     subprocess.run(["sc.exe", "start", "Bonjour Service"],
                    capture_output=True, text=True, timeout=15, check=False)
     # Reglas de firewall (si Windows no deja sin administrador, el botón
     # «Reparar descubrimiento» las crea con permiso elevado).
     launcher = find_receiver()
+    ensure_discovery()
     core = find_receiver_core(launcher) if launcher else None
     for program in {str(x) for x in (launcher, core) if x}:
         subprocess.run(
             ["netsh", "advfirewall", "firewall", "add", "rule",
              "name=Draft MLBB AirPlay", "dir=in", "action=allow",
              f"program={program}", "enable=yes", "profile=private,public"],
-            capture_output=True, text=True, timeout=15, check=False,
+            capture_output=True, text=True, timeout=5, check=False,
         )
     subprocess.run(
         ["netsh", "advfirewall", "firewall", "add", "rule",
          "name=Draft MLBB mDNS", "dir=in", "action=allow",
          "protocol=UDP", "localport=5353", "enable=yes", "profile=private,public"],
-        capture_output=True, text=True, timeout=15, check=False,
+        capture_output=True, text=True, timeout=5, check=False,
     )
 
+
+
+def receiver_diagnostics() -> dict:
+    info = {"bonjour": "desconocido", "procesos": [], "puertos": [],
+            "red": "", "ips": [], "registro": receiver_log_tail()}
+    if os.name != "nt":
+        return info
+    def run(cmd, timeout=10):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True,
+                                  errors="replace", timeout=timeout, check=False).stdout
+        except Exception:
+            return ""
+    sc = run(["sc.exe", "query", "Bonjour Service"])
+    info["bonjour"] = "activo" if "RUNNING" in sc else ("instalado, detenido" if sc.strip() else "no instalado")
+    tasks = run(["tasklist", "/FO", "CSV", "/NH"])
+    pids = []
+    for line in tasks.splitlines():
+        low = line.lower()
+        if "uxplay" in low or "airserver" in low:
+            info["procesos"].append(line.strip())
+            parts = [x.strip('"') for x in line.split('","')]
+            if len(parts) > 1 and parts[1].isdigit():
+                pids.append(parts[1])
+    netstat = run(["netstat", "-ano"], timeout=15)
+    for line in netstat.splitlines():
+        if any(line.rstrip().endswith(" " + pid) for pid in pids):
+            info["puertos"].append(line.strip())
+    info["red"] = " | ".join(
+        x.strip() for x in run(["powershell", "-NoProfile", "-Command",
+        "Get-NetConnectionProfile | ForEach-Object { \"$($_.Name): $($_.NetworkCategory)\" }"]).splitlines() if x.strip())
+    info["ips"] = [x.strip() for x in run(["powershell", "-NoProfile", "-Command",
+        "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254*' }).IPAddress"]).splitlines() if x.strip()]
+    return info
 
 def repair_discovery() -> dict:
     """Reinstala/arranca Bonjour y crea reglas de firewall con permiso de
@@ -339,7 +374,6 @@ def start_receiver() -> dict:
     if not launcher:
         raise RuntimeError("El receptor gratuito todavía no está instalado.")
     configure_receiver()
-    ensure_discovery()
     if receiver_running():
         set_receiver_state(
             f"Receptor activo. En el iPhone elige «{RECEIVER_NAME}» en Duplicar pantalla.",
@@ -577,6 +611,9 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 set_receiver_state("No se pudo reparar el descubrimiento.", installing=False, error=str(exc))
                 self.send_json(receiver_status(), 500)
+            return
+        if self.path == "/api/receiver/diagnostics":
+            self.send_json(receiver_diagnostics())
             return
         if self.path == "/api/receiver/stop":
             try:
