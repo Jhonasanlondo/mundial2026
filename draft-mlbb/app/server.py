@@ -312,6 +312,14 @@ def receiver_diagnostics() -> dict:
     info["red"] = " | ".join(
         x.strip() for x in run(["powershell", "-NoProfile", "-Command",
         "Get-NetConnectionProfile | ForEach-Object { \"$($_.Name): $($_.NetworkCategory)\" }"]).splitlines() if x.strip())
+    launcher = find_receiver()
+    if launcher:
+        try:
+            info["archivos"] = sorted(x.name for x in launcher.parent.iterdir())[:40]
+        except OSError:
+            info["archivos"] = []
+    info["eventos"] = [x.strip() for x in run(["powershell", "-NoProfile", "-Command",
+        "Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddHours(-2)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*uxplay*' } | Select-Object -First 3 | ForEach-Object { $_.Message.Split([char]10)[0] }"], timeout=20).splitlines() if x.strip()]
     info["ips"] = [x.strip() for x in run(["powershell", "-NoProfile", "-Command",
         "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254*' }).IPAddress"]).splitlines() if x.strip()]
     return info
@@ -327,7 +335,7 @@ def repair_discovery() -> dict:
     core = find_receiver_core(launcher) if launcher else None
     programs = [str(x) for x in (launcher, core) if x]
     lines = [
-        "Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue",
+        "Get-NetConnectionProfile | ForEach-Object { Set-NetConnectionProfile -InterfaceAlias $_.InterfaceAlias -NetworkCategory Private -ErrorAction SilentlyContinue }",
         "winget install --id Apple.Bonjour --exact --silent --accept-package-agreements --accept-source-agreements",
         "Get-Service | Where-Object { $_.Name -like '*Bonjour*' -or $_.DisplayName -like '*Bonjour*' } | Restart-Service -Force -ErrorAction SilentlyContinue",
     ]
@@ -541,7 +549,7 @@ def stop_receiver() -> dict:
             receiver_process.kill()
     receiver_process = None
     if os.name == "nt" and receiver_running():
-        for image in ("uxplay-windows.exe", "uxplay.exe"):
+        for image in ("uxplay-windows.exe", "uxplay.exe", "uxplay-bluetooth-beacon.exe"):
             subprocess.run(
                 ["taskkill", "/IM", image, "/T", "/F"],
                 capture_output=True,
