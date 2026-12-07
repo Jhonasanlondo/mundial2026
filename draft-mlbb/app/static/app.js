@@ -8,7 +8,7 @@
     modeSelect: $('modeSelect'), phaseSelect: $('phaseSelect'), laneSelect: $('laneSelect'),
     ownHeroSelect: $('ownHeroSelect'), banSelect: $('banSelect'), favoriteSelect: $('favoriteSelect'),
     allySlots: $('allySlots'), enemySlots: $('enemySlots'), recommendations: $('recommendations'),
-    buildBox: $('buildBox'), timeline: $('timeline'), log: $('log'), templateInfo: $('templateInfo'), receiverStatus: $('receiverStatus'), receiverBtn: $('receiverBtn'), closeAirServerBtn: $('closeAirServerBtn')
+    buildBox: $('buildBox'), timeline: $('timeline'), log: $('log'), templateInfo: $('templateInfo'), receiverStatus: $('receiverStatus'), receiverBtn: $('receiverBtn'), closeAirServerBtn: $('closeAirServerBtn'), repairBtn: $('repairBtn')
   };
 
   const defaultRois = () => {
@@ -569,7 +569,22 @@
       els.closeAirServerBtn.disabled = false;
     }
   }
+
+  async function repairDiscovery() {
+    els.repairBtn.disabled = true;
+    els.receiverStatus.textContent = 'Reparando descubrimiento… acepta la ventana de permiso de Windows si aparece.';
+    try {
+      const res = await fetch('/api/receiver/repair-discovery', {method:'POST'});
+      renderReceiver(await res.json());
+    } catch (error) {
+      els.receiverStatus.textContent = `No se pudo reparar: ${error.message}`;
+      els.receiverStatus.classList.add('error');
+    } finally {
+      els.repairBtn.disabled = false;
+    }
+  }
   els.receiverBtn.addEventListener('click',activateReceiver);
+  els.repairBtn.addEventListener('click',repairDiscovery);
   els.closeAirServerBtn.addEventListener('click',closeAirServerAndStart);
   $('shareBtn').addEventListener('click',shareScreen);
   $('imageInput').addEventListener('change',e=>loadImage(e.target.files[0]));

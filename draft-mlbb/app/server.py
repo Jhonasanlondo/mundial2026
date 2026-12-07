@@ -243,12 +243,103 @@ def configure_receiver() -> None:
             continue
 
 
+
+def bonjour_installed() -> bool:
+    if os.name != "nt":
+        return True
+    result = subprocess.run(
+        ["sc.exe", "query", "Bonjour Service"],
+        capture_output=True, text=True, timeout=10, check=False,
+    )
+    return result.returncode == 0
+
+
+def ensure_discovery() -> None:
+    """UxPlay en Windows se anuncia por Bonjour/mDNS: sin ese servicio el
+    iPhone no ve el receptor aunque el proceso esté activo."""
+    if os.name != "nt":
+        return
+    if not bonjour_installed():
+        winget = shutil.which("winget")
+        if winget:
+            set_receiver_state(
+                "Instalando Bonjour (gratuito, de Apple) para que el iPhone vea el receptor…",
+                installing=True,
+            )
+            subprocess.run(
+                [winget, "install", "--id", "Apple.Bonjour", "--exact", "--silent",
+                 "--accept-package-agreements", "--accept-source-agreements"],
+                capture_output=True, text=True, errors="replace",
+                timeout=600, check=False,
+            )
+    subprocess.run(["sc.exe", "start", "Bonjour Service"],
+                   capture_output=True, text=True, timeout=15, check=False)
+    # Reglas de firewall (si Windows no deja sin administrador, el botón
+    # «Reparar descubrimiento» las crea con permiso elevado).
+    launcher = find_receiver()
+    core = find_receiver_core(launcher) if launcher else None
+    for program in {str(x) for x in (launcher, core) if x}:
+        subprocess.run(
+            ["netsh", "advfirewall", "firewall", "add", "rule",
+             "name=Draft MLBB AirPlay", "dir=in", "action=allow",
+             f"program={program}", "enable=yes", "profile=private,public"],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+    subprocess.run(
+        ["netsh", "advfirewall", "firewall", "add", "rule",
+         "name=Draft MLBB mDNS", "dir=in", "action=allow",
+         "protocol=UDP", "localport=5353", "enable=yes", "profile=private,public"],
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+
+
+def repair_discovery() -> dict:
+    """Reinstala/arranca Bonjour y crea reglas de firewall con permiso de
+    administrador (Windows mostrará una ventana de confirmación), luego
+    reinicia el receptor para que se anuncie de nuevo."""
+    if os.name != "nt":
+        return start_receiver()
+    stop_receiver()
+    launcher = find_receiver()
+    core = find_receiver_core(launcher) if launcher else None
+    programs = [str(x) for x in (launcher, core) if x]
+    lines = [
+        "winget install --id Apple.Bonjour --exact --silent --accept-package-agreements --accept-source-agreements",
+        "Start-Service 'Bonjour Service' -ErrorAction SilentlyContinue",
+    ]
+    for program in programs:
+        lines.append(
+            "New-NetFirewallRule -DisplayName 'Draft MLBB AirPlay' -Direction Inbound "
+            f"-Action Allow -Program '{program}' -Profile Private,Public -ErrorAction SilentlyContinue"
+        )
+    lines.append(
+        "New-NetFirewallRule -DisplayName 'Draft MLBB mDNS' -Direction Inbound "
+        "-Action Allow -Protocol UDP -LocalPort 5353 -Profile Private,Public -ErrorAction SilentlyContinue"
+    )
+    script = Path(tempfile.gettempdir()) / "draft-mlbb-repair.ps1"
+    script.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+    set_receiver_state(
+        "Reparando descubrimiento: acepta la ventana de permiso de Windows si aparece…",
+        installing=True,
+    )
+    subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         f"Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{script}'"],
+        capture_output=True, text=True, timeout=900, check=False,
+    )
+    if not bonjour_installed():
+        raise RuntimeError(
+            "Bonjour no quedó instalado. Acepta la ventana de permiso de Windows y pulsa otra vez «Reparar descubrimiento»."
+        )
+    return start_receiver()
+
 def start_receiver() -> dict:
     global receiver_process
     launcher = find_receiver()
     if not launcher:
         raise RuntimeError("El receptor gratuito todavía no está instalado.")
     configure_receiver()
+    ensure_discovery()
     if receiver_running():
         set_receiver_state(
             f"Receptor activo. En el iPhone elige «{RECEIVER_NAME}» en Duplicar pantalla.",
@@ -478,6 +569,13 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(close_airserver_and_start())
             except Exception as exc:
                 set_receiver_state("No se pudo activar el receptor gratuito.", installing=False, error=str(exc))
+                self.send_json(receiver_status(), 500)
+            return
+        if self.path == "/api/receiver/repair-discovery":
+            try:
+                self.send_json(repair_discovery())
+            except Exception as exc:
+                set_receiver_state("No se pudo reparar el descubrimiento.", installing=False, error=str(exc))
                 self.send_json(receiver_status(), 500)
             return
         if self.path == "/api/receiver/stop":
