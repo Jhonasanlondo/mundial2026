@@ -1,0 +1,41 @@
+{
+  "app": "Draft MLBB",
+  "channel": "cloud",
+  "files": [
+    {
+      "path": "app/README.md",
+      "sha256": "404414106ae3e71c63fe09e7fe67f1e367be8b6346039ec47471922048e9c211",
+      "size": 2481
+    },
+    {
+      "path": "app/THIRD_PARTY_NOTICES.md",
+      "sha256": "8291359641b08d4c7acb0981ec00c881186666178c38588559e6cf367296cb69",
+      "size": 535
+    },
+    {
+      "path": "app/server.py",
+      "sha256": "b328884c2bfe610a3b8fef3961983a5ff963e9ff17c9ccb31bfc79385f723a4a",
+      "size": 17744
+    },
+    {
+      "path": "app/static/app.js",
+      "sha256": "17fde3a8718b55684df951622e68b25e1b6c2666eb0bbab39e62f0c084fac550",
+      "size": 28623
+    },
+    {
+      "path": "app/static/data.js",
+      "sha256": "ae659ec7f00c8cb6f0d27ffe8e25f536fb7a17190d86f515f0df43f51318d017",
+      "size": 9065
+    },
+    {
+      "path": "app/static/index.html",
+      "sha256": "ba18d03d3c4adb50fef795f48f540b18f80bc3179268bc87b53cc1932cc1dcc7",
+      "size": 4967
+    },
+    {
+      "path": "app/static/styles.css",
+      "sha256": "405bf4f42c99714bc2b535c31641aa0db5ab9f4276a371356c444a49ba2e4a3a",
+      "size": 5644
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draft MLBB — Edición en la nube · actualización automática</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Draft MLBB</h1>
+    <p>Edición en la nube · actualización automática · Receptor AirPlay gratuito integrado</p>
+  </div>
+  <div class="health" id="health">Comprobando OCR…</div>
+</header>
+
+<main class="layout">
+  <section class="card stage-card">
+    <div class="toolbar">
+      <button id="receiverBtn" class="primary">Activar receptor AirPlay gratuito</button>
+      <button id="closeAirServerBtn">Cerrar AirServer e iniciar</button>
+      <button id="shareBtn">Compartir ventana del receptor</button>
+      <label class="file-btn">Cargar captura<input id="imageInput" type="file" accept="image/*" hidden></label>
+      <button id="demoBtn">Modo demo</button>
+      <button id="analyzeBtn">Analizar ahora</button>
+      <label class="check"><input id="autoAnalyze" type="checkbox"> Auto cada 3 s</label>
+      <label class="check"><input id="calibrateToggle" type="checkbox"> Calibrar</label>
+    </div>
+    <p id="receiverStatus" class="receiver-status">Receptor AirPlay gratuito: comprobando…</p>
+
+    <div class="stage" id="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <img id="stillImage" alt="Captura cargada">
+      <div class="empty" id="emptyState">
+        <strong>Activa el receptor gratuito integrado</strong>
+        <span>Luego elige «Draft MLBB» en Duplicar pantalla del iPhone y comparte la ventana del receptor aquí.</span>
+      </div>
+      <div id="roiLayer"></div>
+      <div class="stage-status">
+        <span id="modeBadge">Modo: sin detectar</span>
+        <span id="phaseBadge">Fase: esperando</span>
+        <span id="qualityBadge">Señal: sin imagen</span>
+      </div>
+    </div>
+
+    <div class="controls-grid">
+      <label>Modo
+        <select id="modeSelect">
+          <option value="auto">Automático</option>
+          <option value="clasica">Clásica</option>
+          <option value="clasificatoria">Clasificatoria</option>
+          <option value="lobby">Lobby</option>
+        </select>
+      </label>
+      <label>Fase
+        <select id="phaseSelect">
+          <option value="auto">Automática</option>
+          <option value="lobby">Lobby</option>
+          <option value="baneos">Baneos</option>
+          <option value="seleccion">Selección</option>
+          <option value="ajuste">Ajuste final</option>
+          <option value="carga">Carga</option>
+        </select>
+      </label>
+      <label>Tu línea
+        <select id="laneSelect">
+          <option value="">Cualquiera</option>
+          <option>EXP</option><option>Jungla</option><option>Mid</option><option>Gold</option><option>Roam</option>
+        </select>
+      </label>
+      <label>Tu héroe para build
+        <select id="ownHeroSelect"></select>
+      </label>
+    </div>
+
+    <details class="calibration-help">
+      <summary>Calibración y aprendizaje de retratos</summary>
+      <p>Activa <b>Calibrar</b>, arrastra cada recuadro sobre el puesto correcto y usa la esquina inferior derecha para cambiar su tamaño. Luego asigna manualmente los héroes visibles y pulsa <b>Aprender retratos actuales</b>. Esas plantillas se guardan solo en este navegador.</p>
+      <div class="toolbar compact">
+        <button id="learnBtn">Aprender retratos actuales</button>
+        <button id="resetRoiBtn">Restablecer recuadros</button>
+        <button id="clearTemplatesBtn">Borrar retratos aprendidos</button>
+      </div>
+      <p id="templateInfo" class="muted"></p>
+    </details>
+  </section>
+
+  <aside class="side">
+    <section class="card">
+      <div class="section-head"><h2>Equipos</h2><button id="resetDraftBtn" class="small">Reiniciar</button></div>
+      <div class="teams">
+        <div><h3 class="ally">Aliados</h3><div id="allySlots"></div></div>
+        <div><h3 class="enemy">Rivales</h3><div id="enemySlots"></div></div>
+      </div>
+      <label class="block-label">Baneados (Ctrl/Cmd para varios)
+        <select id="banSelect" multiple size="5"></select>
+      </label>
+      <label class="block-label">Tus favoritos
+        <select id="favoriteSelect" multiple size="4"></select>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>Counters recomendados</h2>
+      <div id="recommendations" class="recommendations"></div>
+    </section>
+
+    <section class="card">
+      <h2>Build sugerida</h2>
+      <div id="buildBox"></div>
+    </section>
+
+    <section class="card">
+      <h2>Línea del draft</h2>
+      <ol id="timeline" class="timeline"></ol>
+      <p id="log" class="log" aria-live="polite"></p>
+    </section>
+  </aside>
+</main>
+
+<canvas id="captureCanvas" hidden></canvas>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

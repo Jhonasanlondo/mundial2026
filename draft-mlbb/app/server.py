@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+"""Draft MLBB - servidor local con receptor AirPlay gratuito integrado.
+
+La interfaz se sirve localmente. El receptor AirPlay usa UxPlay/uxplay-windows,
+un componente libre y gratuito que Draft MLBB instala una sola vez con winget
+si todavía no está presente, configura con el nombre "Draft MLBB" y arranca
+desde la propia aplicación. No requiere AirServer ni clave de activación.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+PORT = int(os.environ.get("DRAFT_MLBB_PORT", "3003"))
+MAX_BODY = 12 * 1024 * 1024
+RECEIVER_NAME = "Draft MLBB"
+WINGET_ID = "leapbtw.uxplay"
+
+receiver_lock = threading.Lock()
+receiver_state = {
+    "installing": False,
+    "message": "Receptor AirPlay gratuito listo para activar.",
+    "lastError": "",
+}
+receiver_process: subprocess.Popen | None = None
+
+
+def find_tesseract() -> str | None:
+    found = shutil.which("tesseract")
+    if found:
+        return found
+    for candidate in [
+        Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+        Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
+    ]:
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+TESSERACT = find_tesseract()
+
+
+def ocr_png(data: bytes) -> str:
+    if not TESSERACT:
+        return ""
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            tmp.write(data)
+            tmp_path = tmp.name
+        result = subprocess.run(
+            [TESSERACT, tmp_path, "stdout", "--psm", "6", "-l", "eng"],
+            capture_output=True,
+            text=True,
+            timeout=12,
+            check=False,
+        )
+        return (result.stdout or "").strip()
+    except Exception:
+        return ""
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def receiver_candidates() -> list[Path]:
+    candidates: list[Path] = []
+    # Si en el futuro se empaqueta un receptor portable, tendrá prioridad.
+    candidates.extend(ROOT.glob("receiver/**/uxplay-windows.exe"))
+    candidates.extend(ROOT.glob("receiver/**/uxplay.exe"))
+
+    roots = []
+    for env_name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "APPDATA"):
+        value = os.environ.get(env_name)
+        if value:
+            roots.append(Path(value))
+    roots.extend([Path(r"C:\Program Files"), Path(r"C:\Program Files (x86)")])
+
+    for root in roots:
+        candidates.extend(
+            [
+                root / "uxplay-windows" / "uxplay-windows.exe",
+                root / "Programs" / "uxplay-windows" / "uxplay-windows.exe",
+                root / "leapbtw" / "uxplay-windows" / "uxplay-windows.exe",
+            ]
+        )
+
+    found = shutil.which("uxplay-windows") or shutil.which("uxplay")
+    if found:
+        candidates.append(Path(found))
+
+    unique: list[Path] = []
+    seen = set()
+    for candidate in candidates:
+        key = str(candidate).lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(candidate)
+    return unique
+
+
+def find_receiver() -> Path | None:
+    for candidate in receiver_candidates():
+        try:
+            if candidate.exists():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def receiver_running() -> bool:
+    global receiver_process
+    if receiver_process is not None and receiver_process.poll() is None:
+        return True
+    if os.name != "nt":
+        return False
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        ).stdout.lower()
+        return "uxplay-windows.exe" in out or '"uxplay.exe"' in out
+    except Exception:
+        return False
+
+
+def receiver_status() -> dict:
+    exe = find_receiver()
+    with receiver_lock:
+        state = dict(receiver_state)
+    return {
+        "ok": True,
+        "name": RECEIVER_NAME,
+        "free": True,
+        "installed": bool(exe),
+        "running": receiver_running(),
+        "installing": state["installing"],
+        "message": state["message"],
+        "lastError": state["lastError"],
+        "executable": str(exe) if exe else "",
+    }
+
+
+def set_receiver_state(message: str, installing: bool | None = None, error: str = "") -> None:
+    with receiver_lock:
+        receiver_state["message"] = message
+        receiver_state["lastError"] = error
+        if installing is not None:
+            receiver_state["installing"] = installing
+
+
+
+def process_names() -> str:
+    if os.name != "nt":
+        return ""
+    try:
+        return subprocess.run(
+            ["tasklist", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        ).stdout.lower()
+    except Exception:
+        return ""
+
+
+def airserver_running() -> bool:
+    return "airserver" in process_names()
+
+
+def find_receiver_core(launcher: Path) -> Path | None:
+    roots = [launcher.parent]
+    if launcher.parent.name.lower() == "bin":
+        roots.append(launcher.parent.parent)
+    candidates = []
+    for root in roots:
+        candidates.extend([
+            root / "_internal" / "bin" / "uxplay.exe",
+            root / "bin" / "uxplay.exe",
+            root / "_internal" / "uxplay.exe",
+            root / "uxplay.exe",
+        ])
+        try:
+            candidates.extend(root.glob("**/uxplay.exe"))
+        except OSError:
+            pass
+    for candidate in candidates:
+        try:
+            if candidate.exists() and candidate.name.lower() == "uxplay.exe":
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def receiver_log_tail() -> str:
+    try:
+        lines = (ROOT / "receiver.log").read_text(encoding="utf-8", errors="ignore").strip().splitlines()
+        return " | ".join(lines[-4:])[-700:]
+    except OSError:
+        return ""
+
+
+def configure_receiver() -> None:
+    """Configura el nombre visible en el iPhone sin pedir pasos al usuario."""
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return
+    arguments = f'-n "{RECEIVER_NAME}" -nh -s 1920x1080@60 -as 0\n'
+    for folder in [
+        Path(appdata) / "leapbtw" / "uxplay-windows",
+        Path(appdata) / "uxplay-windows",
+    ]:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / "arguments.txt"
+            if target.exists():
+                current = target.read_text(encoding="utf-8", errors="ignore")
+                backup = folder / "arguments.txt.draft-mlbb-backup"
+                if current.strip() != arguments.strip() and not backup.exists():
+                    backup.write_text(current, encoding="utf-8")
+            target.write_text(arguments, encoding="utf-8")
+        except OSError:
+            continue
+
+
+def start_receiver() -> dict:
+    global receiver_process
+    launcher = find_receiver()
+    if not launcher:
+        raise RuntimeError("El receptor gratuito todavía no está instalado.")
+    configure_receiver()
+    if receiver_running():
+        set_receiver_state(
+            f"Receptor activo. En el iPhone elige «{RECEIVER_NAME}» en Duplicar pantalla.",
+            installing=False,
+        )
+        return receiver_status()
+    if airserver_running():
+        raise RuntimeError(
+            "AirServer sigue abierto. Pulsa «Cerrar AirServer e iniciar» y Draft MLBB lo cerrará por ti."
+        )
+
+    core = find_receiver_core(launcher)
+    if core:
+        command = [str(core), "-n", RECEIVER_NAME, "-nh", "-s", "1920x1080@60", "-as", "0"]
+        cwd = core.parent
+    else:
+        command = [str(launcher)]
+        cwd = launcher.parent
+
+    env = os.environ.copy()
+    env["PATH"] = str(cwd) + os.pathsep + env.get("PATH", "")
+    for plugin_dir in [
+        cwd.parent / "lib" / "gstreamer-1.0",
+        cwd / "lib" / "gstreamer-1.0",
+        launcher.parent / "_internal" / "lib" / "gstreamer-1.0",
+    ]:
+        if plugin_dir.exists():
+            env["GST_PLUGIN_PATH"] = str(plugin_dir)
+            break
+
+    log_path = ROOT / "receiver.log"
+    with open(log_path, "ab", buffering=0) as log_file:
+        log_file.write(("\n--- Draft MLBB receiver start ---\n" + " ".join(command) + "\n").encode())
+        kwargs = {
+            "cwd": str(cwd),
+            "env": env,
+            "stdout": log_file,
+            "stderr": subprocess.STDOUT,
+            "stdin": subprocess.DEVNULL,
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        receiver_process = subprocess.Popen(command, **kwargs)
+
+    # uxplay-windows puede tardar unos segundos en levantar uxplay.exe.
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        if receiver_running():
+            set_receiver_state(
+                f"Receptor activo. En el iPhone elige «{RECEIVER_NAME}» en Duplicar pantalla.",
+                installing=False,
+            )
+            return receiver_status()
+        if receiver_process.poll() is not None:
+            # El lanzador puede delegar en otro proceso; dale margen antes de fallar.
+            time.sleep(1)
+            if receiver_running():
+                break
+            if time.time() > deadline - 6:
+                break
+        time.sleep(0.5)
+
+    if receiver_running():
+        set_receiver_state(
+            f"Receptor activo. En el iPhone elige «{RECEIVER_NAME}» en Duplicar pantalla.",
+            installing=False,
+        )
+        return receiver_status()
+
+    code = receiver_process.poll() if receiver_process else None
+    tail = receiver_log_tail()
+    detail = f" Código {code}." if code is not None else ""
+    if tail:
+        detail += f" Registro: {tail}"
+    raise RuntimeError(
+        "El receptor se cerró al arrancar. Cierra AirServer si está abierto, permite uxplay-windows en el firewall de red privada y vuelve a intentarlo."
+        + detail
+    )
+
+
+def close_airserver_and_start() -> dict:
+    if os.name == "nt":
+        for image in ("AirServer.exe", "AirServerWindowsDesktopEdition.exe"):
+            subprocess.run(
+                ["taskkill", "/IM", image, "/T", "/F"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        deadline = time.time() + 8
+        while airserver_running() and time.time() < deadline:
+            time.sleep(0.5)
+        if airserver_running():
+            raise RuntimeError("Windows no permitió cerrar AirServer. Ciérralo desde el Administrador de tareas y vuelve a intentarlo.")
+    return start_receiver()
+
+def install_and_start_receiver() -> None:
+    try:
+        if find_receiver():
+            start_receiver()
+            return
+        winget = shutil.which("winget")
+        if not winget:
+            raise RuntimeError(
+                "No se encontró winget en este Windows. Instala «Instalador de aplicación» desde Microsoft Store y vuelve a intentarlo."
+            )
+        set_receiver_state(
+            "Instalando el receptor AirPlay gratuito integrado… Puede tardar unos minutos y Windows puede pedir permiso.",
+            installing=True,
+        )
+        command = [
+            winget,
+            "install",
+            "--id",
+            WINGET_ID,
+            "--exact",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+        ]
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=900,
+            check=False,
+        )
+        if not find_receiver():
+            tail = "\n".join((result.stdout + "\n" + result.stderr).strip().splitlines()[-8:])
+            raise RuntimeError(
+                "Windows no terminó de instalar el receptor gratuito. "
+                + (tail or f"Código de salida {result.returncode}.")
+            )
+        start_receiver()
+    except Exception as exc:
+        set_receiver_state(
+            "No se pudo activar el receptor gratuito.",
+            installing=False,
+            error=str(exc),
+        )
+
+
+def activate_receiver() -> dict:
+    with receiver_lock:
+        if receiver_state["installing"]:
+            return receiver_status()
+        receiver_state["installing"] = True
+        receiver_state["message"] = "Preparando receptor AirPlay gratuito…"
+        receiver_state["lastError"] = ""
+    thread = threading.Thread(target=install_and_start_receiver, daemon=True)
+    thread.start()
+    return receiver_status()
+
+
+def stop_receiver() -> dict:
+    global receiver_process
+    if receiver_process is not None and receiver_process.poll() is None:
+        receiver_process.terminate()
+        try:
+            receiver_process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            receiver_process.kill()
+    receiver_process = None
+    if os.name == "nt" and receiver_running():
+        for image in ("uxplay-windows.exe", "uxplay.exe"):
+            subprocess.run(
+                ["taskkill", "/IM", image, "/T", "/F"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+    set_receiver_state("Receptor AirPlay detenido.", installing=False)
+    return receiver_status()
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(STATIC), **kwargs)
+
+    def log_message(self, fmt, *args):
+        print(f"[{self.log_date_time_string()}] {fmt % args}")
+
+    def send_json(self, payload, status=200):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/api/health":
+            version = ""
+            if TESSERACT:
+                try:
+                    out = subprocess.run(
+                        [TESSERACT, "--version"], capture_output=True, text=True, timeout=5
+                    )
+                    version = (out.stdout or out.stderr or "").splitlines()[0]
+                except Exception:
+                    version = "detectado"
+            self.send_json(
+                {
+                    "ok": True,
+                    "tesseract": bool(TESSERACT),
+                    "tesseractVersion": version,
+                    "receiver": receiver_status(),
+                }
+            )
+            return
+        if self.path == "/api/receiver/status":
+            self.send_json(receiver_status())
+            return
+        if self.path == "/":
+            self.path = "/index.html"
+        super().do_GET()
+
+    def do_POST(self):
+        if self.path == "/api/receiver/activate":
+            self.send_json(activate_receiver())
+            return
+        if self.path == "/api/receiver/close-airserver-and-start":
+            try:
+                self.send_json(close_airserver_and_start())
+            except Exception as exc:
+                set_receiver_state("No se pudo activar el receptor gratuito.", installing=False, error=str(exc))
+                self.send_json(receiver_status(), 500)
+            return
+        if self.path == "/api/receiver/stop":
+            try:
+                self.send_json(stop_receiver())
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 500)
+            return
+        if self.path != "/api/ocr":
+            self.send_json({"error": "Ruta no encontrada"}, 404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > MAX_BODY:
+            self.send_json({"error": "Tamaño de solicitud no válido"}, 413)
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            images = payload.get("images", {})
+            if not isinstance(images, dict) or len(images) > 24:
+                raise ValueError("Formato no válido")
+            results = {}
+            for key, data_url in images.items():
+                if not isinstance(key, str) or not isinstance(data_url, str):
+                    continue
+                if "," not in data_url:
+                    continue
+                raw = base64.b64decode(data_url.split(",", 1)[1], validate=False)
+                results[key] = "" if len(raw) > 2 * 1024 * 1024 else ocr_png(raw)
+            self.send_json({"ok": True, "tesseract": bool(TESSERACT), "results": results})
+        except Exception as exc:
+            self.send_json({"error": f"No se pudo procesar OCR: {exc}"}, 400)
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print(f"Draft MLBB listo en http://localhost:{PORT}")
+    print("Receptor AirPlay: gratuito e integrado (UxPlay), sin clave de activación.")
+    print("Tesseract:", TESSERACT or "no encontrado (la corrección manual seguirá funcionando)")
+    print("Pulsa Ctrl+C para detener.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nServidor detenido.")
