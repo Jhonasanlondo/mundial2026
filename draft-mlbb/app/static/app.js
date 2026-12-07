@@ -601,7 +601,10 @@
   els.closeAirServerBtn.addEventListener('click',closeAirServerAndStart);
 
   let autoCaptureTimer = null;
+  let autoFrameBusy = false;
   async function refreshAutoFrame() {
+    if (autoFrameBusy) return;
+    autoFrameBusy = true;
     try {
       const res = await fetch('/api/frame', {cache:'no-store'});
       if (!res.ok) throw new Error((await res.json()).error || 'Sin captura');
@@ -614,7 +617,7 @@
       els.stage.classList.remove('has-video');
     } catch (error) {
       log(`Captura automática: ${error.message}`);
-    }
+    } finally { autoFrameBusy = false; }
   }
   function toggleAutoCapture() {
     const btn = $('autoCaptureBtn');
@@ -624,7 +627,7 @@
       return;
     }
     refreshAutoFrame();
-    autoCaptureTimer = setInterval(refreshAutoFrame, 900);
+    autoCaptureTimer = setInterval(refreshAutoFrame, 300);
     btn.textContent = 'Detener captura automática';
     log('Captura automática activa: puedes tapar la ventana del receptor, no hace falta verla.');
   }

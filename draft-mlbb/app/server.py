@@ -633,9 +633,19 @@ def capture_receiver_frame() -> bytes:
     user32.ReleaseDC(hwnd, hwnd_dc)
     if not ok:
         raise RuntimeError("Windows no permitió capturar la ventana del receptor.")
-    file_size = 14 + ctypes.sizeof(BITMAPINFOHEADER) + len(buffer)
+    raw = buffer.raw
+    # Reducir a la mitad: 4 veces menos datos, captura mucho más fluida
+    if width > 1200:
+        from array import array
+        pixels = array("I")
+        pixels.frombytes(raw)
+        out_w, out_h = width // 2, height // 2
+        rows = [pixels[y * 2 * width:(y * 2 + 1) * width:2] for y in range(out_h)]
+        raw = b"".join(r.tobytes() for r in rows)
+        header.biWidth, header.biHeight = out_w, -out_h
+    file_size = 14 + ctypes.sizeof(BITMAPINFOHEADER) + len(raw)
     bmp_header = b"BM" + file_size.to_bytes(4, "little") + b"\0\0\0\0" + (14 + ctypes.sizeof(BITMAPINFOHEADER)).to_bytes(4, "little")
-    return bmp_header + bytes(header) + buffer.raw
+    return bmp_header + bytes(header) + raw
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
